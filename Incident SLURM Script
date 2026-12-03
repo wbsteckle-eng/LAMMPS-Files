@@ -1,0 +1,94 @@
+#!/bin/bash
+#SBATCH --job-name=Si_PKA_fibonacci
+#SBATCH --account=def-mariecci
+#SBATCH --nodes=1
+#SBATCH --ntasks=32
+#SBATCH --cpus-per-task=1
+#SBATCH --mem=16G
+#SBATCH --time=00:30:00
+#SBATCH --array=0-191%4
+#SBATCH --output=/project/6051924/Brian/stopping_analysis/slurm_logs/fib_%A_%a.out
+#SBATCH --error=/project/6051924/Brian/stopping_analysis/slurm_logs/fib_%A_%a.err
+
+set -euo pipefail
+
+module load lammps-omp/20250722
+export OMP_NUM_THREADS=1
+
+# Base directory
+BASE="/project/6051924/Brian/stopping_analysis/short_tests"
+
+# Existing LAMMPS input
+INPUT="${BASE}/e_cutoff_silicon_incident_w_elec.lammps"
+
+# Generated directions
+DIRECTIONS="${BASE}/directions_32.txt"
+
+# Initial PKA energies
+ENERGIES=(20 100 200 1000 2000 5000)
+
+# Number of directions per energy
+N_DIR=32
+  
+# Check required files
+if [[ ! -f "$INPUT" ]]; then
+    echo "ERROR: Missing LAMMPS input: $INPUT"
+    exit 1
+fi
+
+if [[ ! -f "$DIRECTIONS" ]]; then
+    echo "ERROR: Missing directions file"
+    exit 1
+fi
+
+if [[ $(wc -l < "$DIRECTIONS") -ne $N_DIR ]]; then
+    echo "ERROR: Expected $N_DIR directions"
+    exit 1
+fi
+
+# Identify current Slurm task
+TASK=${SLURM_ARRAY_TASK_ID}
+
+# Determine energy and direction
+ENERGY_INDEX=$((TASK / N_DIR))
+DIR_INDEX=$((TASK % N_DIR))
+
+ENERGY=${ENERGIES[$ENERGY_INDEX]}
+
+# Read direction from file
+read -r ROW_ID DX DY DZ <<< "$(
+    awk -v row="$((DIR_INDEX + 1))" \
+        'NR == row {print $1, $2, $3, $4}' \
+        "$DIRECTIONS"
+)"
+
+if [[ "$ROW_ID" != "$DIR_INDEX" ]]; then
+    echo "ERROR: Direction lookup failed"
+    exit 1
+fi
+
+# Independent output directory
+RUN_DIR="${BASE}/quenching_factor/E_${ENERGY}/dir_${DIR_INDEX}"
+
+mkdir -p "$RUN_DIR"
+cd "$RUN_DIR"
+
+# Save the direction used
+printf '%s %s %s\n' "$DX" "$DY" "$DZ" \
+    > direction_vector.txt
+
+echo "----------------------------------------"
+echo "Energy: ${ENERGY} eV"
+echo "Direction index: ${DIR_INDEX}"
+echo "Direction vector: ${DX} ${DY} ${DZ}"
+echo "Output directory: ${RUN_DIR}"
+echo "----------------------------------------"
+
+# Run LAMMPS
+srun --mpi=none --ntasks="${SLURM_NTASKS}" lmp \
+    -in "$INPUT" \
+    -var energy_eV "$ENERGY" \
+    -var dx "$DX" \
+    -var dy "$DY" \
+    -var dz "$DZ" \
+    -log log.lammps
