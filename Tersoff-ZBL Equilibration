@@ -1,0 +1,118 @@
+
+# ============================================================
+# Silicon equilibration using Tersoff-ZBL
+# Temperature: 0.052 K
+# System: 1,000,000 silicon atoms
+# ============================================================
+
+# General description
+units metal
+atom_style atomic
+dimension 3
+boundary p p p
+
+# ============================================================
+# Silicon crystal
+# ============================================================
+
+lattice diamond 5.43
+region box block 0 50 0 50 0 50 units lattice
+
+create_box 1 box
+create_atoms 1 box
+
+mass 1 28.0855
+
+# ============================================================
+# Tersoff-ZBL potential
+# ============================================================
+
+pair_style tersoff/zbl
+pair_coeff * * /home/wsteckle/Brian/SiC.tersoff.zbl Si
+
+# ============================================================
+# Neighbor settings
+# ============================================================
+
+neighbor 2.0 bin
+neigh_modify delay 0 every 1 check yes
+neigh_modify one 10000
+
+# ============================================================
+# Thermodynamic output
+# ============================================================
+
+thermo 100
+thermo_style custom step time temp pe ke etotal press density vol
+thermo_modify flush yes
+
+# ============================================================
+# Trajectory output
+# ============================================================
+
+dump equilibration all custom 1000 equilibration_tersoff_zbl.lammpstrj id type x y z vx vy vz
+dump_modify equilibration sort id
+
+# ============================================================
+# Initial energy minimization
+# ============================================================
+
+min_style cg
+minimize 1.0e-4 1.0e-6 100 1000
+
+# ============================================================
+# Initial velocities
+# ============================================================
+
+velocity all create 0.052 12345 mom yes rot yes dist gaussian
+
+# Time step: 0.001 ps = 1 fs
+timestep 0.001
+
+# ============================================================
+# Stage 1: NVT equilibration
+# 10,000 steps = 10 ps
+# ============================================================
+
+fix nvt1 all nvt temp 0.052 0.052 0.5
+
+run 10000
+
+unfix nvt1
+
+# ============================================================
+# Stage 2: NPT equilibration
+# 100,000 steps = 100 ps
+# Target pressure: 1 bar
+# ============================================================
+
+fix npt1 all npt temp 0.052 0.052 0.5 iso 1.0 1.0 10.0
+
+run 25000
+
+unfix npt1
+
+# ============================================================
+# Stage 3: Final NVT equilibration
+# 1,000 steps = 1 ps
+# ============================================================
+
+fix nvtFinal all nvt temp 0.052 0.052 0.5
+
+run 1000
+
+unfix nvtFinal
+
+# ============================================================
+# Final system properties
+# ============================================================
+
+run 0
+
+# ============================================================
+# Save equilibrated configuration
+# ============================================================
+
+write_data equilibration_Silicon_tersoff_zbl.data
+
+print "Tersoff-ZBL equilibration completed."
